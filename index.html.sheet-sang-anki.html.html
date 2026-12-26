@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sheet sang Anki MCQ</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:640px;margin:0 auto;padding:16px;line-height:1.5}
+label{display:block;font-weight:bold;margin:14px 0 4px}
+input{width:100%;box-sizing:border-box;padding:9px;font-size:15px}
+button{margin-top:18px;padding:11px 22px;font-size:16px;background:#2e7d32;color:#fff;border:0;border-radius:6px;cursor:pointer}
+#log{white-space:pre-wrap;margin-top:16px}
+small{color:#666}
+</style></head><body>
+<h2>Google Sheet → Anki (trắc nghiệm)</h2>
+<label>Link Google Sheet (chỉ cần 1 link cho mọi trang tính)</label><input id="url">
+<label>Hoặc chọn file Excel .xlsx tải từ Sheet</label><input id="file" type="file" accept=".xlsx">
+<label>Tên deck</label><input id="deck" value="TN SẢN UMP">
+<label>Mã bộ câu hỏi</label><input id="code" value="san-ump">
+<small>Giữ nguyên mã này ở mọi lần tải để Anki cập nhật đúng câu cũ.</small><br>
+<button id="go">Tạo file Anki</button>
+<div id="log"></div>
+
+<textarea id="front" hidden>
+&lt;div class="mcq-card" id="mcq-front">
+  &lt;div class="mcq-title">{{Title}}&lt;/div>
+  &lt;div class="mcq-question">{{Question}}&lt;/div>
+  &lt;div class="mcq-options">
+    &lt;div class="mcq-option" data-index="0">&lt;span class="mcq-letter">A.&lt;/span>&lt;span class="mcq-content">{{Option1}}&lt;/span>&lt;/div>
+    &lt;div class="mcq-option" data-index="1">&lt;span class="mcq-letter">B.&lt;/span>&lt;span class="mcq-content">{{Option2}}&lt;/span>&lt;/div>
+    &lt;div class="mcq-option" data-index="2">&lt;span class="mcq-letter">C.&lt;/span>&lt;span class="mcq-content">{{Option3}}&lt;/span>&lt;/div>
+    &lt;div class="mcq-option" data-index="3">&lt;span class="mcq-letter">D.&lt;/span>&lt;span class="mcq-content">{{Option4}}&lt;/span>&lt;/div>
+    &lt;div class="mcq-option" data-index="4">&lt;span class="mcq-letter">E.&lt;/span>&lt;span class="mcq-content">{{Option5}}&lt;/span>&lt;/div>
+    &lt;div class="mcq-option" data-index="5">&lt;span class="mcq-letter">F.&lt;/span>&lt;span class="mcq-content">{{Option6}}&lt;/span>&lt;/div>
+  &lt;/div>
+  &lt;div class="mcq-footer">{{Footer}}&lt;/div>
+  &lt;div id="mcq-answer" style="display:none">{{AnswerExplanation}}&lt;/div>
+&lt;/div>
+&lt;script>
+(function () {
+  var root = document.getElementById("mcq-front");
+  if (!root) return;
+  var box = root.querySelector(".mcq-options");
+  var nodes = Array.from(root.querySelectorAll(".mcq-option")).filter(function (n) {
+    return n.querySelector(".mcq-content").innerHTML.replace(/&lt;br\s*\/?>|&amp;nbsp;|\s/gi, "") !== "";
+  });
+  Array.from(root.querySelectorAll(".mcq-option")).forEach(function (n) {
+    if (nodes.indexOf(n) === -1) n.style.display = "none";
+  });
+  var signature = [root.querySelector(".mcq-question").innerHTML,
+    nodes.map(function (n) { return n.dataset.index + ":" + n.querySelector(".mcq-content").innerHTML; }).join("|"),
+    root.querySelector("#mcq-answer").textContent.trim()].join("||");
+  var h = 2166136261;
+  for (var i = 0; i &lt; signature.length; i++) { h ^= signature.charCodeAt(i); h = Math.imul(h, 16777619); }
+  var key = "simpleMCQ.v6." + (h >>> 0).toString(36);
+  var state = null;
+  try { state = JSON.parse(sessionStorage.getItem(key)); } catch (e) {}
+  if (!state) state = (window.__simpleMCQStates || {})[key];
+  var isBack = !!document.getElementById("mcq-is-back");
+  var last = state &amp;&amp; Array.isArray(state.order) ? state.order.join() : "";
+  if (!isBack || !state || !Array.isArray(state.order) || !Array.isArray(state.picked)) {
+    state = { order: nodes.map(function (n) { return Number(n.dataset.index); }), picked: [] };
+    var tries = 0;
+    do {
+      for (var k = state.order.length - 1; k > 0; k--) {
+        var j = Math.floor(Math.random() * (k + 1)), t = state.order[k];
+        state.order[k] = state.order[j]; state.order[j] = t;
+      }
+    } while (state.order.length > 1 &amp;&amp; state.order.join() === last &amp;&amp; ++tries &lt; 20);
+  }
+  function save() {
+    try { sessionStorage.setItem(key, JSON.stringify(state)); } catch (e) {}
+    window.__simpleMCQStates = window.__simpleMCQStates || {};
+    window.__simpleMCQStates[key] = state;
+  }
+  function paint() {
+    nodes.forEach(function (n) {
+      n.classList.toggle("mcq-selected", state.picked.indexOf(Number(n.dataset.index)) !== -1);
+    });
+  }
+  state.order.forEach(function (idx) {
+    var n = nodes.find(function (x) { return Number(x.dataset.index) === idx; });
+    if (n) box.appendChild(n);
+  });
+  paint(); save();
+  nodes.forEach(function (n) {
+    function toggle() {
+      var idx = Number(n.dataset.index), p = state.picked.indexOf(idx);
+      if (p === -1) state.picked.push(idx); else state.picked.splice(p, 1);
+      paint(); save();
+    }
+    n.setAttribute("tabindex", "0");
+    n.addEventListener("click", function (e) {
+      if (!e.target.closest("audio,video,a,button,.replay-button,.soundLink")) toggle();
+    });
+    n.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+  });
+})();
+&lt;/script>
+</textarea>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script id="core">
+
+var FIELDS = ["Question","Option1","Option2","Option3","Option4","Option5","Option6","AnswerExplanation","Title","Footer","ID"];
+var MODEL_ID = 1798300800001;
+
+function xlsxUrl(u) {
+  var m = u.match(/\/spreadsheets\/d\/e\/([\w-]+)/);
+  if (m) return "https://docs.google.com/spreadsheets/d/e/" + m[1] + "/pub?output=xlsx";
+  m = u.match(/\/spreadsheets\/d\/([\w-]+)/);
+  if (m) return "https://docs.google.com/spreadsheets/d/" + m[1] + "/export?format=xlsx";
+  throw new Error("Hãy dán link Google Sheet hoặc chọn file .xlsx.");
+}
+
+function readBook(X, buf) {
+  var sig = new Uint8Array(buf.slice(0, 2));
+  if (sig[0] !== 80 || sig[1] !== 75) throw new Error("Đây không phải file .xlsx. Trong Google Sheet chọn Tệp > Tải xuống > Microsoft Excel (.xlsx). Không dùng file CSV.");
+  var wb = X.read(new Uint8Array(buf), { type: "array" }), tables = [], skipped = [];
+  wb.SheetNames.forEach(function (name) {
+    if (name.trim().charAt(0) === "#") { skipped.push(name); return; }
+    var rows = X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: "" })
+      .map(function (r) { return r.map(String); });
+    var has = (rows[0] || []).some(function (h) { return h.trim().toLowerCase() === "question"; });
+    if (has) tables.push({ name: name, rows: rows }); else skipped.push(name);
+  });
+  if (!tables.length) throw new Error("Không trang tính nào có cột Question ở dòng đầu.");
+  return { tables: tables, skipped: skipped };
+}
+
+function mergeTables(tables) {
+  var head = ["key"], out = [], seen = {};
+  var norm = function (x) { x = x.toLowerCase().replace(/[\s_]/g, ""); return x === "noteid" ? "id" : x; };
+  tables.forEach(function (t) {
+    var h = (t.rows[0] || []).map(norm);
+    ["id", "question", "option1"].forEach(function (n) {
+      if (h.indexOf(n) < 0) throw new Error(t.name + ": thiếu cột " + n + ".");
+    });
+    h.forEach(function (n) { if (n && head.indexOf(n) < 0) head.push(n); });
+  });
+  tables.forEach(function (t) {
+    var h = t.rows[0].map(norm);
+    t.rows.slice(1).forEach(function (row, i) {
+      if (!(row[h.indexOf("question")] || "").trim()) return;
+      var id = (row[h.indexOf("id")] || "").trim(), where = t.name + ", dòng " + (i + 2);
+      if (!id) throw new Error(where + ": chưa có ID.");
+      var key = t.name + "\u001f" + id;
+      if (seen[key]) throw new Error("ID " + id + " bị trùng trong cùng trang: " + seen[key] + " và " + where + ".");
+      seen[key] = where;
+      out.push(head.map(function (n) { if (n === "key") return key; var k = h.indexOf(n); return k < 0 ? "" : row[k] || ""; }));
+    });
+  });
+  return [head].concat(out);
+}
+
+function linkImages(s) {
+  return s.replace(/(^|[^"'=\/\w])(https?:\/\/[^\s<>"']+)/g, function (all, pre, url) {
+    var tail = (url.match(/[.,;:)\]]+$/) || [""])[0];
+    url = url.slice(0, url.length - tail.length);
+    var d = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&amp;)?id=)([\w-]+)/);
+    var src = d ? "https://drive.google.com/thumbnail?id=" + d[1] + "&amp;sz=w1600" : url;
+    return pre + '<a href="' + url + '"><img src="' + src + '" referrerpolicy="no-referrer" alt="Mở link"></a>' + tail;
+  });
+}
+
+function toHtml(s) {
+  s = (s || "").trim().replace(/\{\{c\d+::([\s\S]*?)(::[\s\S]*?)?\}\}/g, "$1");
+  if (!/<\/?(br|b|i|u|em|strong|img|div|p|span|sub|sup|ul|ol|li|table|tr|td|th)\b[^>]*>/i.test(s))
+    s = s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return linkImages(s).replace(/\n/g, "<br>");
+}
+
+async function sha1(s) {
+  var b = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(b)).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("");
+}
+
+var CSS = ".card{font-family:Arial,sans-serif;font-size:20px;line-height:1.5;text-align:left}" +
+".mcq-title{font-size:24px;font-weight:bold;margin-bottom:15px}.mcq-question{margin-bottom:20px}" +
+".mcq-option{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;margin:8px 0;border:1px solid transparent;border-radius:8px;cursor:pointer}" +
+".mcq-letter{font-weight:bold}.mcq-content{flex:1;min-width:0}" +
+".mcq-selected{background:#e8f2ff;border-color:#4388db}.nightMode .mcq-selected{background:#1d3a5f}" +
+".mcq-correct{border:2px solid #2e9e44}.mcq-footer{margin-top:20px;font-size:14px;opacity:.7}img{max-width:100%;height:auto}";
+
+var BACK = '<span id="mcq-is-back"></span>{{FrontSide}}<hr id="answer"><div class="mcq-explain">{{AnswerExplanation}}</div>' +
+'<script>(function(){var e=document.querySelector(".mcq-explain");if(!e)return;var t=e.textContent.trim().normalize("NFC");' +
+'var m=t.match(/^đáp án(?: đúng)?\\s*(?:là)?\\s*[:\\-]?\\s*([A-F](?:\\s*[,;]\\s*[A-F])*)(?![A-Za-zÀ-ỹ])/i)||t.match(/^([A-F](?:\\s*[,;]\\s*[A-F])*)\\.?$/i);if(!m)return;' +
+'m[1].toUpperCase().match(/[A-F]/g).forEach(function(l){var o=document.querySelector(\'.mcq-option[data-index="\'+"ABCDEF".indexOf(l)+\'"]\');if(o)o.classList.add("mcq-correct");});})();</scr' + 'ipt>';
+
+async function buildApkg(SQL, Zip, rows, deck, code, front, type) {
+  if (!deck || !code) throw new Error("Hãy nhập tên deck và mã bộ câu hỏi.");
+  if (rows.length < 2) throw new Error("Sheet không có dữ liệu.");
+  var norm = function (s) { return s.toLowerCase().replace(/[\s_]/g, ""); };
+  var head = rows[0].map(norm);
+  var col = function (n) { return head.indexOf(norm(n)); };
+  var idCol = col("ID") >= 0 ? col("ID") : col("NoteID"), guidCol = col("GUID");
+  if (col("Question") < 0 || col("Option1") < 0) throw new Error("Thiếu cột Question hoặc Option1 ở dòng tiêu đề.");
+  if (idCol < 0) throw new Error("Thiếu cột ID. Thêm cột ID, đánh số cố định 1, 2, 3... (không dùng công thức).");
+
+  var notes = [], seen = new Set(), prev = {}, store = typeof localStorage !== "undefined";
+  try { prev = JSON.parse(localStorage.getItem("s2a_mod_" + code)) || {}; } catch (e) {}
+  for (var r = 1; r < rows.length; r++) {
+    var row = rows[r];
+    var get = function (i) { return i >= 0 ? (row[i] || "").trim() : ""; };
+    if (!get(col("Question"))) continue;
+    var id = get(idCol);
+    if (!id) throw new Error("Dòng " + (r + 1) + " chưa có ID.");
+    var guid = get(guidCol) || (await sha1(code + "\u001f" + get(col("key")))).slice(0, 20);
+    if (seen.has(guid)) throw new Error("Dòng " + (r + 1) + " bị trùng ID/GUID.");
+    seen.add(guid);
+    notes.push({ guid: guid, tab: get(col("key")).split("\u001f")[0].replace(/:+/g, "-").trim(), flds: FIELDS.map(function (f) {
+      if (f === "ID") return toHtml(id);
+      var v = get(col(f));
+      if (f === "Title" && !v) v = get(col("Tilte"));
+      var o = f.match(/^Option(\d)$/);
+      if (o) v = v.replace(new RegExp("^\\s*" + "ABCDEF"[o[1] - 1] + "\\s*[.)]\\s*", "i"), "");
+      if (f === "AnswerExplanation" && !v) {
+        var key = get(col("AnswerKey")).replace(/[.\s]+$/, "");
+        v = [key ? "Đáp án: " + key + "." : "", get(col("Explanation"))].filter(Boolean).join("\n");
+      }
+      return toHtml(v);
+    }) });
+  }
+  if (!notes.length) throw new Error("Không có câu hỏi nào.");
+
+  var now = Date.now(), sec = Math.floor(now / 1000), next = {};
+  for (var note of notes) {
+    var h = await sha1(note.flds.join("\u001f")), p = prev[note.guid];
+    note.mod = p && p[0] === h ? p[1] : sec;
+    next[note.guid] = [h, note.mod];
+  }
+  if (store) try { localStorage.setItem("s2a_mod_" + code, JSON.stringify(Object.assign(prev, next))); } catch (e) {}
+  var deckId = 1000000000000 + parseInt((await sha1(deck)).slice(0, 9), 16);
+  var model = {}; model[MODEL_ID] = { id: MODEL_ID, name: "MCQ Sheet (xáo đáp án)", type: 0, mod: sec, usn: -1, sortf: 0, did: deckId,
+    tmpls: [{ name: "MCQ", ord: 0, qfmt: front, afmt: BACK, did: null, bqfmt: "", bafmt: "" }],
+    flds: FIELDS.map(function (n, i) { return { name: n, ord: i, sticky: false, rtl: false, font: "Arial", size: 20, media: [] }; }),
+    css: CSS, latexPre: "", latexPost: "", tags: [], vers: [], req: [[0, "any", [0]]] };
+  var mkDeck = function (id, name) { return { id: id, name: name, mod: sec, usn: -1, desc: "", dyn: 0, conf: 1, collapsed: false, browserCollapsed: false,
+    extendNew: 0, extendRev: 0, newToday: [0,0], revToday: [0,0], lrnToday: [0,0], timeToday: [0,0] }; };
+  var decks = { 1: mkDeck(1, "Default") }; decks[deckId] = mkDeck(deckId, deck);
+  for (var m of notes) {
+    var full = m.tab ? deck + "::" + m.tab : deck;
+    m.did = m.tab ? 1000000000000 + parseInt((await sha1(full)).slice(0, 9), 16) : deckId;
+    decks[m.did] = mkDeck(m.did, full);
+  }
+  var dconf = { 1: { id: 1, name: "Default", mod: 0, usn: 0, maxTaken: 60, autoplay: true, timer: 0, replayq: true, dyn: false,
+    new: { delays: [1,10], ints: [1,4,7], initialFactor: 2500, order: 1, perDay: 20, bury: false, separate: true },
+    rev: { perDay: 200, ease4: 1.3, fuzz: 0.05, ivlFct: 1, maxIvl: 36500, minSpace: 1, bury: false },
+    lapse: { delays: [10], mult: 0, minInt: 1, leechFails: 8, leechAction: 0 } } };
+
+  var db = new SQL.Database();
+  db.run("CREATE TABLE col(id integer primary key,crt integer,mod integer,scm integer,ver integer,dty integer,usn integer,ls integer,conf text,models text,decks text,dconf text,tags text);" +
+    "CREATE TABLE notes(id integer primary key,guid text,mid integer,mod integer,usn integer,tags text,flds text,sfld integer,csum integer,flags integer,data text);" +
+    "CREATE TABLE cards(id integer primary key,nid integer,did integer,ord integer,mod integer,usn integer,type integer,queue integer,due integer,ivl integer,factor integer,reps integer,lapses integer,left integer,odue integer,odid integer,flags integer,data text);" +
+    "CREATE TABLE revlog(id integer primary key,cid integer,usn integer,ease integer,ivl integer,lastIvl integer,factor integer,time integer,type integer);" +
+    "CREATE TABLE graves(usn integer,oid integer,type integer);");
+  db.run("INSERT INTO col VALUES(1,?,?,?,11,0,0,0,?,?,?,?,'{}')", [sec, now, now, JSON.stringify({ curDeck: deckId, curModel: String(MODEL_ID), nextPos: 1, sortType: "noteFld", activeDecks: [1] }), JSON.stringify(model), JSON.stringify(decks), JSON.stringify(dconf)]);
+  for (var i = 0; i < notes.length; i++) {
+    var n = notes[i], nid = now + i, sfld = n.flds[0].replace(/<[^>]*>/g, "");
+    var csum = parseInt((await sha1(sfld)).slice(0, 8), 16);
+    db.run("INSERT INTO notes VALUES(?,?,?,?,-1,'',?,?,?,0,'')", [nid, n.guid, MODEL_ID, n.mod, n.flds.join("\u001f"), sfld, csum]);
+    db.run("INSERT INTO cards VALUES(?,?,?,0,?,-1,0,0,?,0,0,0,0,0,0,0,0,'')", [nid, nid, n.did, sec, i + 1]);
+  }
+  var zip = new Zip();
+  zip.file("collection.anki2", db.export()); zip.file("media", "{}");
+  db.close();
+  return { data: await zip.generateAsync({ type: type, compression: "DEFLATE" }), count: notes.length, unused: rows[0].filter(function (h) { return h && FIELDS.concat(["key","GUID","AnswerKey","Explanation","Tilte","NoteID"]).map(norm).indexOf(h) < 0; }) };
+}
+
+</script>
+<script>
+var $ = function (id) { return document.getElementById(id); };
+["url","deck","code"].forEach(function (id) {
+  try { var v = localStorage.getItem("s2a_" + id); if (v) $(id).value = v; } catch (e) {}
+});
+function diffLast(code, rows) {
+  var old = null, now = {}, added = [], edited = [];
+  try { old = JSON.parse(localStorage.getItem("s2a_rows_" + code)); } catch (e) {}
+  rows.slice(1).forEach(function (r) {
+    var key = r[0], v = JSON.stringify(rows[0].map(function (h, i) { return [h, r[i]]; }).filter(function (x) { return x[1]; }).sort());
+    now[key] = v;
+    var label = key.replace("\u001f", " · ID ");
+    if (old && !(key in old)) added.push(label); else if (old && old[key] !== v) edited.push(label);
+  });
+  try { localStorage.setItem("s2a_rows_" + code, JSON.stringify(now)); } catch (e) {}
+  if (!old) return "Lần đầu ghi nhớ dữ liệu, lần sau sẽ liệt kê câu thay đổi.";
+  var list = function (x) { return x.length + (x.length ? " (" + x.slice(0, 15).join("; ") + (x.length > 15 ? "; ..." : "") + ")" : ""); };
+  return "So với lần trước: sửa " + list(edited) + ", mới " + list(added) + ".";
+}
+$("go").onclick = async function () {
+  var log = $("log"); log.textContent = "Đang xử lý...";
+  try {
+    ["url","deck","code"].forEach(function (id) { try { localStorage.setItem("s2a_" + id, $(id).value); } catch (e) {} });
+    var buf, f = $("file").files[0];
+    if (f) buf = await f.arrayBuffer();
+    else {
+      var r = await fetch(xlsxUrl($("url").value.trim()), { cache: "no-store" }).catch(function () {
+        throw new Error("Không tải được link. Hãy vào Sheet: Tệp > Tải xuống > Microsoft Excel (.xlsx), rồi chọn file.");
+      });
+      buf = await r.arrayBuffer();
+      var sig = new Uint8Array(buf.slice(0, 2));
+      if (!r.ok || sig[0] !== 80 || sig[1] !== 75) throw new Error("Link không trả về file Excel. Kiểm tra quyền chia sẻ hoặc chọn file .xlsx.");
+    }
+    var book = readBook(XLSX, buf), merged = mergeTables(book.tables);
+    var SQL = await initSqlJs({ locateFile: function (n) { return "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/" + n; } });
+    var out = await buildApkg(SQL, JSZip, merged, $("deck").value.trim(), $("code").value.trim(), $("front").value.trim(), "blob");
+    var changes = diffLast($("code").value.trim(), merged);
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(out.data); a.download = ($("code").value.trim() || "mcq") + ".apkg"; a.click();
+    log.textContent = "Xong: " + out.count + " câu từ " + book.tables.length + " trang tính. Mở file .apkg để nhập vào Anki." + (book.skipped.length ? "\nBỏ qua (tên bắt đầu bằng # hoặc không có cột Question): " + book.skipped.join(", ") : "") + "\n" + changes;
+    if (out.unused.length) log.textContent += "\nCột KHÔNG được đưa vào thẻ: " + out.unused.join(", ");
+    log.textContent += "\nNguồn: " + (f ? "file " + f.name : "link Google Sheet");
+    $("file").value = "";
+  } catch (e) { log.textContent = "Lỗi: " + e.message; }
+};
+</script>
+</body></html>
